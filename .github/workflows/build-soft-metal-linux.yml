@@ -19,76 +19,46 @@ jobs:
           ld64.lld --version || true
           which ld64.lld || ls /usr/bin/*lld*
       - name: Fetch macOS SDK
-        env:
-          GH_TOKEN: \${{ github.token }}
         run: |
+          set -euxo pipefail
           mkdir -p /tmp/sdk
-          gh release download 15.5 --repo alexey-lysiuk/macos-sdk --pattern 'MacOSX15.5.tar.xz' --dir /tmp/sdk
+          curl -fL --retry 5 --retry-all-errors -o /tmp/sdk/MacOSX15.5.tar.xz https://github.com/alexey-lysiuk/macos-sdk/releases/download/15.5/MacOSX15.5.tar.xz
           ls -la /tmp/sdk
-          tar -xf /tmp/sdk/MacOSX15.5.tar.xz -C /tmp/sdk
+          ls /tmp/sdk
+          file /tmp/sdk/MacOSX15.5.tar.xz || true
+          printf '\3757zXZ\000' | cmp -s - /tmp/sdk/MacOSX15.5.tar.xz && echo XZ_OK || echo NOT_XZ
+          tar -xf /tmp/sdk/MacOSX15.5.tar.xz -C /tmp/sdk || true
           ls /tmp/sdk
       - name: Build plugin
         run: |
           set -uxo pipefail
           SDK=$(ls -d /tmp/sdk/*.sdk | head -1)
-          echo "SDK=$SDK"
-          ls "$SDK/System/Library/Frameworks" | head -20
-          ls "$SDK/System/Library/Frameworks/Metal.framework/Headers" 2>/dev/null | head -5 || true
+          echo SDK=$SDK
+          ls $SDK/System/Library/Frameworks | head -20
+          ls $SDK/System/Library/Frameworks/Metal.framework/Headers 2>/dev/null | head -5 || true
           P=package/NativeSoftMetal
           mkdir -p out
-          clang++ -target arm64e-apple-macos14.0 -isysroot "$SDK" -fobjc-arc -O2 -std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter \
-            -c -x objective-c++ "$P/NativeSoftMetalPlugin.mm" -o out/NativeSoftMetalPlugin.o
+          clang++ -target arm64e-apple-macos14.0 -isysroot $SDK -fobjc-arc -O2 -std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -c -x objective-c++ $P/NativeSoftMetalPlugin.mm -o out/NativeSoftMetalPlugin.o
           echo COMPILED
           ls -la out
           set +e
-          ld64.lld -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign \
-            -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o \
-            -syslibroot "$SDK" -F "$P/frameworks" -F "$SDK/System/Library/Frameworks" \
-            -framework Foundation -framework Metal -framework IOKit -framework CoreFoundation -framework IOGPU -lobjc -lc++ -lSystem
+          ld64.lld -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o -syslibroot $SDK -F $P/frameworks -F $SDK/System/Library/Frameworks -framework Foundation -framework Metal -framework IOKit -framework CoreFoundation -framework IOGPU -lobjc -lc++ -lSystem
           rc=$?
-          echo "LINK1 rc=$rc"
+          echo LINK1 rc=$rc
           if [ $rc -ne 0 ] || [ ! -f out/NativeSoftMetal ]; then
-            ld64.lld -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign \
-              -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o
-            echo "LINK2 rc=$?"
+            ld64.lld -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o
+            echo LINK2 rc=$?
           fi
           set -e
           ls -la out
-          python3 - <<'EOF'
-          import struct
-          d = open('out/NativeSoftMetal','rb').read()
-          print('file size', len(d), 'magic', d[:4].hex())
-          count, = struct.unpack_from('<I', d, 16)
-          at = 32
-          for _ in range(count):
-              cmd, size = struct.unpack_from('<II', d, at)
-              print('LC', hex(cmd), size)
-              if cmd == 0x1d:
-                  off, ln = struct.unpack_from('<II', d, at+8)
-                  blob = d[off:off+ln]
-                  magic, _, n = struct.unpack_from('>III', blob, 0)
-                  print('sig magic', hex(magic), 'blobs', n)
-                  import hashlib
-                  for i in range(n):
-                      _, st = struct.unpack_from('>II', blob, 12+8*i)
-                      m, l = struct.unpack_from('>II', blob, st)
-                      if m == 0xfade0c02:
-                          print('CD version', struct.unpack_from('>I', blob, st+8)[0], 'hashType', blob[st+37], 'cdhash', hashlib.sha256(blob[st:st+l]).hexdigest()[:40])
-              at += size
-          EOF
+          python3 -c "import struct,hashlib; d=open('out/NativeSoftMetal','rb').read(); print('size',len(d),'magic',d[:4].hex()); count=struct.unpack_from('<I',d,16)[0]; at=32; exec('for _ in range(count):\n cmd,size=struct.unpack_from(\'<II\',d,at)\n print(\'LC\',hex(cmd),size)\n if cmd==0x1d:\n  off,ln=struct.unpack_from(\'<II\',d,at+8); blob=d[off:off+ln]; magic,_,n=struct.unpack_from(\'>III\',blob,0); print(\'sig\',hex(magic),n);\n  for i in range(n):\n   _,st=struct.unpack_from(\'>II\',blob,12+8*i); m,l=struct.unpack_from(\'>II\',blob,st);\n   if m==0xfade0c02: print(\'CD hashType\',blob[st+37],\'cdhash\',hashlib.sha256(blob[st:st+l]).hexdigest()[:40])\n at+=size')"
       - name: Stage bundle
         run: |
           set -euo pipefail
           B=out/NativeSoftMetal.bundle/Contents
-          mkdir -p "$B/MacOS"
-          cp out/NativeSoftMetal "$B/MacOS/NativeSoftMetal"
-          python3 - "$B/Info.plist" <<'EOF'
-          import plistlib, sys
-          open(sys.argv[1], 'wb').write(plistlib.dumps(dict(
-              CFBundleIdentifier='com.unixnu.NativeSoftMetal', CFBundleExecutable='NativeSoftMetal', CFBundlePackageType='BNDL',
-              CFBundleName='NativeSoftMetal', CFBundleVersion='1', CFBundleShortVersionString='1', NSPrincipalClass='NativeSoftMetalDevice',
-              CFBundleSupportedPlatforms=['MacOSX'], LSMinimumSystemVersion='14.0'), fmt=plistlib.FMT_XML))
-          EOF
+          mkdir -p $B/MacOS
+          cp out/NativeSoftMetal $B/MacOS/NativeSoftMetal
+          python3 -c "import plistlib; open('$B/Info.plist','wb').write(plistlib.dumps(dict(CFBundleIdentifier='com.unixnu.NativeSoftMetal', CFBundleExecutable='NativeSoftMetal', CFBundlePackageType='BNDL', CFBundleName='NativeSoftMetal', CFBundleVersion='1', CFBundleShortVersionString='1', NSPrincipalClass='NativeSoftMetalDevice', CFBundleSupportedPlatforms=['MacOSX'], LSMinimumSystemVersion='14.0'), fmt=plistlib.FMT_XML))"
           cd out && zip -qry NativeSoftMetal.bundle.zip NativeSoftMetal.bundle
           ls -la
       - uses: actions/upload-artifact@v4
