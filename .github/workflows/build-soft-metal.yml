@@ -1,0 +1,42 @@
+﻿name: build-soft-metal
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'package/NativeSoftMetal/**'
+      - '.github/workflows/build-soft-metal.yml'
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build NativeSoftMetal.bundle
+        run: |
+          set -euo pipefail
+          SDK=$(xcrun --sdk macosx --show-sdk-path)
+          P=package/NativeSoftMetal
+          O=out/soft-metal
+          B=$O/NativeSoftMetal.bundle/Contents
+          rm -rf "$O"; mkdir -p "$B/MacOS"
+          xcrun clang++ -target arm64e-apple-macos14.0 -isysroot "$SDK" -fobjc-arc -O2 -std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter \
+            -c -x objective-c++ "$P/NativeSoftMetalPlugin.mm" -o "$O/NativeSoftMetalPlugin.o"
+          xcrun ld -arch arm64e -platform_version macos 14.0 27.0 -syslibroot "$SDK" -F "$P/frameworks" -bundle -dead_strip \
+            -o "$B/MacOS/NativeSoftMetal" "$O/NativeSoftMetalPlugin.o" \
+            -framework Foundation -framework Metal -framework IOKit -framework CoreFoundation -framework IOGPU -lobjc -lc++ -lSystem
+          python3 - "$B/Info.plist" <<'EOF'
+          import plistlib, sys
+          open(sys.argv[1], 'wb').write(plistlib.dumps(dict(
+              CFBundleIdentifier='com.unixnu.NativeSoftMetal', CFBundleExecutable='NativeSoftMetal', CFBundlePackageType='BNDL',
+              CFBundleName='NativeSoftMetal', CFBundleVersion='1', CFBundleShortVersionString='1', NSPrincipalClass='NativeSoftMetalDevice',
+              CFBundleSupportedPlatforms=['MacOSX'], LSMinimumSystemVersion='14.0'), fmt=plistlib.FMT_XML))
+          EOF
+          codesign -f -s - "$B/MacOS/NativeSoftMetal"
+          codesign -v "$B/MacOS/NativeSoftMetal"
+          codesign -dv "$B/MacOS/NativeSoftMetal" 2>&1 | tee out/codesign.txt || true
+          cd out && zip -qry NativeSoftMetal.bundle.zip soft-metal/NativeSoftMetal.bundle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NativeSoftMetal-bundle
+          path: out/NativeSoftMetal.bundle.zip
+          if-no-files-found: error
