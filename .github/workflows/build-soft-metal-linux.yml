@@ -37,16 +37,18 @@ jobs:
           ls $SDK/System/Library/Frameworks | head -20
           ls $SDK/System/Library/Frameworks/Metal.framework/Headers 2>/dev/null | head -5 || true
           P=package/NativeSoftMetal
+          LD64=$(ls /usr/bin/ld64.lld-* /usr/bin/ld64.lld 2>/dev/null | head -1)
+          echo LD64=$LD64
           mkdir -p out
           clang++ -target arm64e-apple-macos14.0 -isysroot $SDK -fobjc-arc -O2 -std=c++17 -Wall -Wextra -Werror -Wno-unused-parameter -c -x objective-c++ $P/NativeSoftMetalPlugin.mm -o out/NativeSoftMetalPlugin.o
           echo COMPILED
           ls -la out
           set +e
-          ld64.lld -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o -syslibroot $SDK -F $P/frameworks -F $SDK/System/Library/Frameworks -framework Foundation -framework Metal -framework IOKit -framework CoreFoundation -framework IOGPU -lobjc -lc++ -lSystem
+          "$LD64" -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o -syslibroot $SDK -F $P/frameworks -F $SDK/System/Library/Frameworks -framework Foundation -framework Metal -framework IOKit -framework CoreFoundation -framework IOGPU -lobjc -lc++ -lSystem
           rc=$?
           echo LINK1 rc=$rc
           if [ $rc -ne 0 ] || [ ! -f out/NativeSoftMetal ]; then
-            ld64.lld -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o
+            "$LD64" -arch arm64e -platform_version macos 14.0 27.0 -bundle -dead_strip -undefined dynamic_lookup -adhoc_codesign -o out/NativeSoftMetal out/NativeSoftMetalPlugin.o
             echo LINK2 rc=$?
           fi
           set -e
