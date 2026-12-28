@@ -1,0 +1,5 @@
+[[source]]
+name = "sm8850"
+kind = "soc"
+# Self-contained SoC feed vendored in this repository; override with --local-module soc:sm8850=DIR if needed.
+local = "soc-feed"

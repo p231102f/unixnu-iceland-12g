@@ -1,0 +1,12 @@
+# Keep all text sources and XNU patches in LF so `git apply` matches LF kernel sources
+# even on Windows hosts with core.autocrlf=true.
+* text=auto eol=lf
+
+*.bin binary
+*.mbn binary
+*.fw binary
+*.img binary
+*.dtbo binary
+*.dtb binary
+*.efi binary
+*.fd binary

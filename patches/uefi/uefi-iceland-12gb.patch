@@ -1,0 +1,38 @@
+diff --git a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+index 166ee092..2ef6167d 100644
+--- a/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
++++ b/Platforms/OnePlus/icelandPkg/Drivers/Opd2513UfsLogDxe/Opd2513UfsLogDxe.c
+@@ -203,7 +203,7 @@ PublishEmbeddedPayload (
+   InMappedRam =
+     ((HdrAddr >= 0x82800000ULL) && (HdrAddr < 0x8AA00000ULL)) ||
+     ((HdrAddr >= 0xB00F0000ULL) && (HdrAddr < 0xD7800000ULL)) ||
+-    ((HdrAddr >= 0x8C0000000ULL) && (HdrAddr < 0xBC0000000ULL));
++    ((HdrAddr >= 0x8C0000000ULL) && (HdrAddr < 0xAFFDBF000ULL));
+   if (!InMappedRam) {
+     DEBUG ((EFI_D_WARN, "OPD2513PAYLOAD: trailer addr outside mapped RAM, skipping\n"));
+     return;
+diff --git a/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c b/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c
+index dfed9866..f38c26d1 100644
+--- a/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c
++++ b/Platforms/OnePlus/icelandPkg/Library/MemoryMapLib/MemoryMapLib.c
+@@ -1,7 +1,7 @@
+ #include <Library/MemoryMapLib.h>
+ 
+ /*
+- * OnePlus Pad 3 Pro (OPD2513 / OP6547L1, SM8850P / canoe, 16 GB RAM).
++ * OnePlus Pad 3 Pro (OPD2513 / OP6547L1, SM8850P / canoe, 12 GB RAM).
+  *
+  * Every DDR reserved region below is verified against the live OPD2513 FDT dump:
+  *   evidence/phase0/live.dts & evidence/phase0/iomem.txt (2026-12-01).
+@@ -48,8 +48,9 @@ gMemoryDescriptor[] = {
+   {"Display_Reserved",   0xFC800000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
+   {"LLCC_LPI",           0xFF800000, 0x00800000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
+ 
+-  // High DDR Region (64-bit, verified zero-hole System RAM 0x8C0000000..0xBE4877FFF in iomem.txt; expose 12 GiB)
+-  {"High_RAM",           0x8C0000000ULL, 0x300000000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
++  // High DDR Region (12 GB unit): clean System RAM 0x8C0000000..0xAFFDBEFFF (9 GiB minus 2 MiB).
++  // Physical DDR top is 0xB00000000; leave reserved tail 0xAFFDBF000..0xAFFFFFFFF unallocated by UEFI.
++  {"High_RAM",           0x8C0000000ULL, 0x23FDBF000ULL, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
+ 
+   // Other Memory Regions
+   {"IMEM_Cookie_Base",   0x14680000, 0x00001000, AddDev, MMAP_IO, INITIALIZED, Conv,   NS_DEVICE},
